@@ -14,6 +14,20 @@
 
 #define DEF_DELAY 100
 
+// ESP32-C5: a full NimBLE deinit() followed shortly after by init() is a
+// known controller-level crash/hang on this chip's BLE stack (reported
+// upstream against esp32-c5 + NimBLE HID: "Cannot deinitialize then
+// reinitialize nimBLE HID without crashing", Guru Meditation Error). The
+// CYD-C5 is otherwise fine with BLE HID as long as we never tear the whole
+// stack down and bring it back up again in the same boot - so on this
+// target we keep NimBLEDevice initialized for the life of the session and
+// only stop/restart advertising instead of calling deinit()/init() again.
+#if defined(CONFIG_IDF_TARGET_ESP32C5)
+#define BRUCE_BLE_HID_SKIP_DEINIT 1
+#else
+#define BRUCE_BLE_HID_SKIP_DEINIT 0
+#endif
+
 int currentOutputY = 0;
 
 #if !defined(USB_as_HID)
@@ -102,12 +116,21 @@ void cleanupDuckyBLE(HIDInterface *&hid) {
     }
 
     // Only deinit BLE when NO instances are left (safety)
+#if BRUCE_BLE_HID_SKIP_DEINIT
+    // On ESP32-C5 we deliberately never call NimBLEDevice::deinit() here -
+    // see the comment near BRUCE_BLE_HID_SKIP_DEINIT above. Stopping
+    // advertising (done above) is enough cleanup on this chip.
+    if (activeBLEInstances == 0 && NimBLEDevice::isInitialized()) {
+        Serial.println("[cleanupDuckyBLE] ESP32-C5: skipping deinit(), advertising stop is enough");
+    }
+#else
     if (activeBLEInstances == 0 && NimBLEDevice::isInitialized()) {
         Serial.println("[cleanupDuckyBLE] Last instance, ensuring BLE deinit...");
         NimBLEDevice::deinit();
         delay(50);
         Serial.println("[cleanupDuckyBLE] BLE stack deinitialized");
     }
+#endif
 
     BLEConnected = false;
 }
@@ -129,11 +152,17 @@ void safeCleanupDuckyBLE(HIDInterface *&hid) {
     }
 
     // Extra safety: if BLE is still initialized, force deinit
+#if BRUCE_BLE_HID_SKIP_DEINIT
+    if (NimBLEDevice::isInitialized()) {
+        Serial.println("[safeCleanupDuckyBLE] ESP32-C5: leaving BLE stack initialized (no force deinit)");
+    }
+#else
     if (NimBLEDevice::isInitialized()) {
         Serial.println("[safeCleanupDuckyBLE] Force deinitializing BLE...");
         NimBLEDevice::deinit();
         delay(200);
     }
+#endif
 
     Serial.println("[safeCleanupDuckyBLE] Cleanup complete");
 }
@@ -613,9 +642,22 @@ void ducky_startKb(HIDInterface *&hid, bool ble, int functionId) {
                 Serial.println("[ducky_startKb] Initializing BLE stack...");
                 NimBLEDevice::init(std::string(deviceName.c_str()));
                 Serial.println("[ducky_startKb] BLE stack initialized");
+#if BRUCE_BLE_HID_SKIP_DEINIT
+                // Give the C5's BLE controller extra time to settle after a
+                // cold init before we start building GATT services on it.
+                delay(150);
+#else
                 delay(50);
+#endif
             } else {
                 Serial.println("[ducky_startKb] BLE stack already initialized");
+#if BRUCE_BLE_HID_SKIP_DEINIT
+                // We never deinit on the C5 (see BRUCE_BLE_HID_SKIP_DEINIT),
+                // so the per-function MAC set via setBleMac() above only took
+                // effect on the very first BLE HID use this boot - changing
+                // it again needs a real stack re-init, which is exactly what
+                // crashes this chip. Not re-applying it here is intentional.
+#endif
                 // Stop any existing advertising
                 if (NimBLEDevice::getAdvertising()) {
                     NimBLEDevice::getAdvertising()->stop();
