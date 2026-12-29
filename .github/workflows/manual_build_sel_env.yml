@@ -174,11 +174,13 @@ jobs:
           sed -i "s/-DGIT_COMMIT_HASH='\"Homebrew\"'/!echo '-DGIT_COMMIT_HASH=\\\\\"'\$(git describe --always --dirty)'\\\\\"'/g" ./platformio.ini
 
       - name: Run Compile
+        env:
+          PLATFORMIO_BUILD_FLAGS: "-Wno-error=implicit-function-declaration -Wno-implicit-function-declaration"
         run: |
           set -o pipefail
           echo "Building environment: ${{ env.SELECTED_ENV }}"
           platformio run -e "${{ env.SELECTED_ENV }}" | tee "build-${{ env.SELECTED_ENV }}.log"
-
+          
       - name: Build summary
         run: |
           if [[ -f "build-${{ env.SELECTED_ENV }}.log" ]]; then
