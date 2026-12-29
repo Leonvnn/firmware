@@ -285,6 +285,27 @@ void otherIRcodes() {
 
 // IR commands
 
+// Repeats a single parsed/raw IR command back-to-back until the user presses
+// ESC. Each repetition still goes through sendIRCommand() (so it still
+// respects bruceConfigPins.irTxRepeats per burst) - this just keeps calling
+// it instead of sending once. A short gap between bursts gives the IR LED a
+// breather and matches how a real remote key-repeat behaves.
+void sendIRCommandContinuous(IRCode *code) {
+    uint32_t sent = 0;
+    while (!check(EscPress)) {
+        sendIRCommand(code, true); // hide the per-send "Sending.." UI, we draw our own below
+        sent++;
+        drawMainBorder();
+        tft.setTextSize(FP);
+        tft.drawCentreString("Sending (loop)", tftWidth / 2, tftHeight / 2 - 10, 1);
+        tft.drawCentreString(String(sent) + "x  -  ESC stops", tftWidth / 2, tftHeight / 2 + 10, 1);
+        vTaskDelay(pdMS_TO_TICKS(40));
+    }
+    // swallow the ESC press that stopped the loop so it doesn't also pop the
+    // caller's menu
+    while (check(EscPress)) vTaskDelay(pdMS_TO_TICKS(10));
+}
+
 void sendIRCommand(IRCode *code, bool hideDefaultUI) {
     setup_ir_pin(bruceConfigPins.irTx, OUTPUT);
     // https://developer.flipper.net/flipperzero/doxygen/infrared_file_format.html
@@ -716,8 +737,14 @@ bool chooseCmdIrFile(FS *fs, const String &filepath) {
         if (code->name != "") {
             options.push_back({code->name.c_str(), [code, &actionTaken]() {
                                    actionTaken = true;
-                                   sendIRCommand(code);
                                    addToRecentCodes(code);
+                                   // Tiny submenu: a single send (old behavior) or repeat the
+                                   // same command back-to-back until the user presses ESC.
+                                   std::vector<Option> sendOptions = {
+                                       {"Send once",   [code]() { sendIRCommand(code); }            },
+                                       {"Send (loop)", [code]() { sendIRCommandContinuous(code); }},
+                                   };
+                                   loopOptions(sendOptions);
                                }});
         }
     }
