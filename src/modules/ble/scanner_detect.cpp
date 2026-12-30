@@ -344,7 +344,7 @@ void scanner_detect_setup() {
     int radarBottom = tftHeight - footerH;
     int availH = radarBottom - radarTop;
     radarCx = tftWidth / 2;
-    radarR = min(availH, tftWidth) / 2 - 4;
+    radarR = min(availH, (int)tftWidth) / 2 - 4; // tftWidth is `volatile int`, min() needs matching types
     if (radarR < 10) radarR = 10; // guard against tiny/odd screens
     radarCy = radarTop + radarR + 4;
 
