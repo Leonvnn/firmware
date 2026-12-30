@@ -26,17 +26,19 @@ boot_offset = BOOT_OFFSETS.get(mcu, 0x0000)  # safe fallback
 PART_TABLE_OFFSET = 0x8000
 APP_OFFSET        = 0x10000
 
+# Paths
+build_dir = Path(senv.subst("$BUILD_DIR"))
+proj_dir  = Path(senv.subst("$PROJECT_DIR"))
+pioenv    = senv.subst("${PIOENV}")
+
 # If this project has a /data folder (default theme/boot.gif etc. - see
 # LVNRF24's custom boards), it gets built into a filesystem image and
 # merged into the final Bruce-{env}.bin too, so a single flash gives you
 # that content with no SD card needed. Harmless/no-op for any board/build
 # without a /data folder.
-DATA_DIR = Path(__file__).resolve().parent / "data"
-
-# Paths
-build_dir = Path(senv.subst("$BUILD_DIR"))
-proj_dir  = Path(senv.subst("$PROJECT_DIR"))
-pioenv    = senv.subst("${PIOENV}")
+# NOTE: this file is exec'd by SCons (compile()+exec()), not run as a normal
+# script, so `__file__` isn't defined here - use PROJECT_DIR instead.
+DATA_DIR = proj_dir / "data"
 
 boot_bin = build_dir / "bootloader.bin"
 part_bin = build_dir / "partitions.bin"
