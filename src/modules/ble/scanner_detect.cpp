@@ -300,7 +300,7 @@ static void categoryList(int8_t cat) {
         if (sel >= (int)inCat.size()) sel = inCat.size() - 1;
         if (sel < 0) sel = 0;
 
-        int y = 24;
+        int y = 40; // leave room for the title bar drawn by drawMainBorderWithTitle()
         for (size_t i = 0; i < inCat.size() && i < 8; i++) {
             bool isSel = ((int)i == sel);
             if (isSel) tft.fillRect(0, y, tftWidth, 16, bruceConfig.priColor);
@@ -316,8 +316,11 @@ static void categoryList(int8_t cat) {
         expireStale(60000);
 
         if (check(EscPress)) return;
-        if (check(UpPress) && sel > 0) sel--;
-        if (check(DownPress) && sel < (int)inCat.size() - 1) sel++;
+        // On touch boards (CYD) the only labeled footer buttons are
+        // PREV/SEL/NEXT, so treat Prev/Next the same as Up/Down (this
+        // matches how Bruce's own menus behave - see loopOptions()).
+        if ((check(PrevPress) || check(UpPress)) && sel > 0) sel--;
+        if ((check(NextPress) || check(DownPress)) && sel < (int)inCat.size() - 1) sel++;
         if (check(SelPress)) huntMode(*inCat[sel]);
     }
 }
@@ -329,9 +332,21 @@ void scanner_detect_setup() {
     tft.fillScreen(bruceConfig.bgColor);
     drawMainBorderWithTitle("LVNRF24 SCANNER");
 
+    // Reserve a fixed header below the title for the 4 category/count lines,
+    // then size+place the radar circle in whatever space is left - rather
+    // than sizing the radar first and hoping the header fits around it
+    // (that was the cause of the header text overlapping/garbling into the
+    // title and the radar on real hardware).
+    const int headerTop = 40; // just below the title bar drawn by drawMainBorderWithTitle()
+    const int headerH = CAT_COUNT * 12 + 6;
+    const int footerH = 14; // "UP/DN..." hint line at the bottom
+    int radarTop = headerTop + headerH;
+    int radarBottom = tftHeight - footerH;
+    int availH = radarBottom - radarTop;
     radarCx = tftWidth / 2;
-    radarR = (min(tftWidth, tftHeight) / 2) - 28;
-    radarCy = tftHeight - radarR - 14;
+    radarR = min(availH, tftWidth) / 2 - 4;
+    if (radarR < 10) radarR = 10; // guard against tiny/odd screens
+    radarCy = radarTop + radarR + 4;
 
     int8_t selCat = 0;
     uint32_t sweepAngle = 0;
@@ -342,8 +357,10 @@ void scanner_detect_setup() {
             if (NimBLEDevice::isInitialized()) NimBLEDevice::deinit();
             return;
         }
-        if (check(UpPress)) selCat = (selCat + CAT_COUNT - 1) % CAT_COUNT;
-        if (check(DownPress)) selCat = (selCat + 1) % CAT_COUNT;
+        // Prev/Next are the only labeled buttons on touch boards (CYD) -
+        // treat them the same as Up/Down.
+        if (check(PrevPress) || check(UpPress)) selCat = (selCat + CAT_COUNT - 1) % CAT_COUNT;
+        if (check(NextPress) || check(DownPress)) selCat = (selCat + 1) % CAT_COUNT;
         if (check(SelPress)) {
             categoryList(selCat);
             tft.fillScreen(bruceConfig.bgColor);
@@ -353,19 +370,18 @@ void scanner_detect_setup() {
         sweepAngle = (sweepAngle + 6) % 360;
         drawSweepAndDots(sweepAngle, selCat);
 
-        // Count readout under the radar
+        // Count readout between the title and the radar (see headerTop/headerH above)
         int counts[CAT_COUNT] = {0, 0, 0, 0};
         for (auto &h : g_hits) counts[h.cat]++;
-        int ly = radarCy - radarR - 10;
-        tft.fillRect(0, 24, tftWidth, ly - 24, bruceConfig.bgColor);
+        tft.fillRect(0, headerTop, tftWidth, headerH, bruceConfig.bgColor);
         for (int c = 0; c < CAT_COUNT; c++) {
             bool isSel = (c == selCat);
             tft.setTextColor(isSel ? catColor(c) : bruceConfig.priColor, bruceConfig.bgColor);
             String line = String(isSel ? "> " : "  ") + CAT_NAME[c] + ": " + String(counts[c]);
-            tft.drawString(line, 6, 24 + c * 12, 1);
+            tft.drawString(line, 6, headerTop + c * 12, 1);
         }
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawCentreString("UP/DN: pick  SEL: list  ESC: exit", tftWidth / 2, tftHeight - 10, 1);
+        tft.drawCentreString("PREV/NEXT: pick  SEL: list  ESC: exit", tftWidth / 2, tftHeight - 10, 1);
 
         if (millis() - lastScan > 1500) {
             lastScan = millis();

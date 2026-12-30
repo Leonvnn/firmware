@@ -19,14 +19,17 @@ static void nd_draw(const uint16_t *streak, int attackCh, uint16_t thr) {
 
     bool attack = (attackCh >= 0);
     uint16_t sc = attack ? TFT_RED : TFT_GREEN;
-    tft.fillRect(8, 26, tftWidth - 16, 18, sc);
+    // Starts below the title bar drawn by drawMainBorderWithTitle() just above
+    // (that title sits roughly y=28..44) - at y=26 this banner used to print
+    // right on top of/under the title text.
+    tft.fillRect(8, 46, tftWidth - 16, 18, sc);
     tft.setTextColor(TFT_BLACK, sc);
     String banner = attack ? ("JAMMING ch" + String(attackCh) + " (" + String(streak[attackCh]) + " sweeps)")
                             : "scanning... no jamming";
-    tft.drawCentreString(banner, tftWidth / 2, 29, 1);
+    tft.drawCentreString(banner, tftWidth / 2, 49, 1);
 
     // one bar per channel across the width, height = how long it's been busy
-    int top = 48;
+    int top = 68;
     int bottom = tftHeight - 14;
     int barArea = bottom - top;
     int bw = (tftWidth - 4) / ND_CHANNELS;
@@ -47,7 +50,7 @@ static void nd_draw(const uint16_t *streak, int attackCh, uint16_t thr) {
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.drawString("2.400", 0, bottom + 2, 1);
     tft.drawRightString("2.479GHz", tftWidth, bottom + 2, 1);
-    tft.drawCentreString("thr " + String(thr) + " sweeps  UP/DN  ESC", tftWidth / 2, tftHeight - 11, 1);
+    tft.drawCentreString("thr " + String(thr) + " sweeps  PREV/NEXT  ESC", tftWidth / 2, tftHeight - 11, 1);
 }
 
 void nrf_jam_detect() {
@@ -79,8 +82,10 @@ void nrf_jam_detect() {
     tft.fillScreen(bruceConfig.bgColor);
 
     while (!check(EscPress)) {
-        if (check(UpPress) && nd_threshold < 250) nd_threshold += 5;
-        if (check(DownPress) && nd_threshold > 5) nd_threshold -= 5;
+        // PREV/NEXT are the only labeled buttons on touch boards (CYD) -
+        // treat them the same as Up/Down.
+        if ((check(PrevPress) || check(UpPress)) && nd_threshold < 250) nd_threshold += 5;
+        if ((check(NextPress) || check(DownPress)) && nd_threshold > 5) nd_threshold -= 5;
 
         for (int i = 0; i < ND_CHANNELS; i++) {
             NRFradio.setChannel(i);

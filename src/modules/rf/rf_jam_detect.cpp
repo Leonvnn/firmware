@@ -23,7 +23,10 @@ static void rjd_draw(
 
     bool attack = (attackIdx >= 0);
     uint16_t sc = attack ? TFT_RED : TFT_GREEN;
-    tft.fillRect(8, 26, tftWidth - 16, 18, sc);
+    // Starts below the title bar drawn by drawMainBorderWithTitle() just above
+    // (that title sits roughly y=28..44) - at y=26 this banner used to print
+    // right on top of/under the title text.
+    tft.fillRect(8, 46, tftWidth - 16, 18, sc);
     tft.setTextColor(TFT_BLACK, sc);
     String banner;
     if (attack) {
@@ -33,9 +36,9 @@ static void rjd_draw(
     } else {
         banner = "scanning... no jamming";
     }
-    tft.drawCentreString(banner, tftWidth / 2, 29, 1);
+    tft.drawCentreString(banner, tftWidth / 2, 49, 1);
 
-    int top = 48;
+    int top = 68;
     int bottom = tftHeight - 22;
     int barArea = bottom - top;
     int bw = (tftWidth - 4) / (count > 0 ? count : 1);
@@ -70,13 +73,16 @@ static void rjd_draw(
         tft.drawRightString(hi, tftWidth - 2, bottom + 2, 1);
     }
     tft.drawCentreString(
-        "thr " + String(thr) + "  UP/DN  ESC", tftWidth / 2, tftHeight - 11, 1
+        "thr " + String(thr) + "  PREV/NEXT  ESC", tftWidth / 2, tftHeight - 11, 1
     );
 }
 
 void rf_jam_detect() {
     if (bruceConfigPins.rfModule != CC1101_SPI_MODULE) {
-        displayError("only for CC1101 module", true);
+        // Bruce only knows a CC1101 is wired up once you've told it to, via
+        // RF menu > RF Module > CC1101 (this persists, so it's a one-time
+        // step) - it isn't auto-detected just because the chip is on the bus.
+        displayError("Set RF Module to CC1101 first (RF menu > RF Module)", true);
         return;
     }
 
@@ -103,8 +109,10 @@ void rf_jam_detect() {
     int fixedIdx = 0;
 
     while (!check(EscPress)) {
-        if (check(UpPress) && rjd_threshold < 250) rjd_threshold += 5;
-        if (check(DownPress) && rjd_threshold > 5) rjd_threshold -= 5;
+        // PREV/NEXT are the only labeled buttons on touch boards (CYD) -
+        // treat them the same as Up/Down.
+        if ((check(PrevPress) || check(UpPress)) && rjd_threshold < 250) rjd_threshold += 5;
+        if ((check(NextPress) || check(DownPress)) && rjd_threshold > 5) rjd_threshold -= 5;
 
         for (int i = 0; i < count; i++) {
             if (!fixedFreq) setMHZ(subghz_frequency_list[range_limits[bruceConfigPins.rfScanRange][0] + i]);

@@ -292,18 +292,23 @@ void otherIRcodes() {
 // breather and matches how a real remote key-repeat behaves.
 void sendIRCommandContinuous(IRCode *code) {
     uint32_t sent = 0;
-    while (!check(EscPress)) {
+    // PREV is the only labeled "back" button on touch boards (CYD) - ESC's
+    // own touch zone isn't shown anywhere on screen, so accept either.
+    // NOTE: this used to also "swallow" any extra ESC press left over after
+    // the loop below exits; on a touch board that re-polls on every check()
+    // call, a lingering/ghost touch could make that swallow-loop spin
+    // indefinitely, which looked exactly like the whole device freezing.
+    // That swallow step wasn't actually needed - check() already clears the
+    // flag it just read - so it has been removed.
+    while (!check(EscPress) && !check(PrevPress)) {
         sendIRCommand(code, true); // hide the per-send "Sending.." UI, we draw our own below
         sent++;
         drawMainBorder();
         tft.setTextSize(FP);
         tft.drawCentreString("Sending (loop)", tftWidth / 2, tftHeight / 2 - 10, 1);
-        tft.drawCentreString(String(sent) + "x  -  ESC stops", tftWidth / 2, tftHeight / 2 + 10, 1);
+        tft.drawCentreString(String(sent) + "x  -  ESC/PREV stops", tftWidth / 2, tftHeight / 2 + 10, 1);
         vTaskDelay(pdMS_TO_TICKS(40));
     }
-    // swallow the ESC press that stopped the loop so it doesn't also pop the
-    // caller's menu
-    while (check(EscPress)) vTaskDelay(pdMS_TO_TICKS(10));
 }
 
 void sendIRCommand(IRCode *code, bool hideDefaultUI) {
