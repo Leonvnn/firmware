@@ -62,7 +62,12 @@ struct themeInfo {
 class BruceTheme {
 public:
     themeInfo theme;
-    String themePath = "";
+    // Default to the theme baked into this fork's LittleFS image (see
+    // /data in the repo root + build.py's filesystem merge step) so a
+    // fresh flash boots straight into it - no SD card needed. Still
+    // overridden the normal way if the user picks a different theme from
+    // Settings (that writes its own path into config.json).
+    String themePath = "/LVNRF24/theme.json";
 
     // Theme colors in RGB565 format
     uint16_t priColor = DEFAULT_PRICOLOR;

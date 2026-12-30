@@ -26,6 +26,13 @@ boot_offset = BOOT_OFFSETS.get(mcu, 0x0000)  # safe fallback
 PART_TABLE_OFFSET = 0x8000
 APP_OFFSET        = 0x10000
 
+# If this project has a /data folder (default theme/boot.gif etc. - see
+# LVNRF24's custom boards), it gets built into a filesystem image and
+# merged into the final Bruce-{env}.bin too, so a single flash gives you
+# that content with no SD card needed. Harmless/no-op for any board/build
+# without a /data folder.
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
 # Paths
 build_dir = Path(senv.subst("$BUILD_DIR"))
 proj_dir  = Path(senv.subst("$PROJECT_DIR"))
@@ -68,6 +75,8 @@ def _merge_bins_callback(target, source, env):
     part_csv = proj_dir / part_csv_name if part_csv_name else proj_dir / "partitions.csv"
     ota_size = None
     ota0_offset = None
+    fs_offset = None
+    fs_size = None
     if part_csv.exists():
         with open(part_csv, newline="") as f:
             reader = csv.reader(f)
@@ -78,11 +87,18 @@ def _merge_bins_callback(target, source, env):
                 if len(cols) < 5:
                     continue
                 name, ptype, subtype, offset, size = cols[:5]
+                ptype = ptype.lower()
                 subtype = subtype.lower()
                 if subtype == "ota_0" and ota_size is None:
                     try:
                         ota_size = int(size, 0)
                         ota0_offset = int(offset, 0)
+                    except ValueError:
+                        pass
+                if ptype == "data" and subtype in ("spiffs", "littlefs") and fs_offset is None:
+                    try:
+                        fs_size = int(size, 0)
+                        fs_offset = int(offset, 0)
                     except ValueError:
                         pass
 
@@ -100,7 +116,35 @@ def _merge_bins_callback(target, source, env):
             print("[merge_bin] Error: firmware.bin exceeds OTA partition size")
             env.Exit(1)
 
-    cmd = " ".join([
+    # ---- Build + merge in a filesystem image, if this project has /data ----
+    # (default theme/boot.gif etc.) and the partition table actually has a
+    # spot for one. This runs `pio run -t buildfs` as its own step - it does
+    # not touch firmware.bin, so it can't recurse back into this callback.
+    fs_bin = None
+    if DATA_DIR.is_dir() and fs_offset is not None:
+        print(f"[merge_bin] /data found -> building filesystem image for '{pioenv}'")
+        fs_cmd = " ".join([
+            q(python_exe), "-m", "platformio", "run", "-t", "buildfs", "-e", q(pioenv),
+        ])
+        fs_rc = env.Execute(fs_cmd)
+        if fs_rc != 0:
+            print(f"[merge_bin] buildfs failed with exit code {fs_rc} - continuing WITHOUT bundled data")
+        else:
+            for candidate in ("littlefs.bin", "spiffs.bin"):
+                p = build_dir / candidate
+                if p.exists():
+                    fs_bin = p
+                    break
+            if fs_bin is None:
+                print("[merge_bin] buildfs ran but no littlefs.bin/spiffs.bin was found - continuing WITHOUT bundled data")
+            elif fs_bin.stat().st_size > fs_size:
+                print(
+                    f"[merge_bin] Error: filesystem image (0x{fs_bin.stat().st_size:X}) exceeds its "
+                    f"partition size (0x{fs_size:X}) - trim /data or grow the partition"
+                )
+                fs_bin = None
+
+    cmd_parts = [
         q(python_exe), "-m", "platformio", "pkg", "exec", "-p", q("tool-esptoolpy"), "--", "esptool.py",
         "--chip", chip_arg,
         "merge-bin",
@@ -108,7 +152,10 @@ def _merge_bins_callback(target, source, env):
         hex(boot_offset), q(boot_bin),
         hex(PART_TABLE_OFFSET), q(part_bin),
         hex(APP_OFFSET), q(app_bin),
-    ])
+    ]
+    if fs_bin is not None:
+        cmd_parts += [hex(fs_offset), q(fs_bin)]
+    cmd = " ".join(cmd_parts)
 
     print("[merge_bin] Merging binaries:")
     print(" ", cmd)
