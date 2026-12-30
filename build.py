@@ -120,25 +120,35 @@ def _merge_bins_callback(target, source, env):
 
     # ---- Build + merge in a filesystem image, if this project has /data ----
     # (default theme/boot.gif etc.) and the partition table actually has a
-    # spot for one. This runs `pio run -t buildfs` as its own step - it does
-    # not touch firmware.bin, so it can't recurse back into this callback.
+    # spot for one.
+    #
+    # NOTE: this used to shell out to `pio run -t buildfs`, but that starts a
+    # second, independent PlatformIO build of the whole project from within
+    # this one's own post-build step - on CI that raced with (and deleted)
+    # the bootloader.bin/partitions.bin this same build had just produced,
+    # which then made the merge below fail with "No such file or directory".
+    # Calling mklittlefs directly avoids touching the rest of the build.
     fs_bin = None
     if DATA_DIR.is_dir() and fs_offset is not None:
         print(f"[merge_bin] /data found -> building filesystem image for '{pioenv}'")
-        fs_cmd = " ".join([
-            q(python_exe), "-m", "platformio", "run", "-t", "buildfs", "-e", q(pioenv),
-        ])
-        fs_rc = env.Execute(fs_cmd)
-        if fs_rc != 0:
-            print(f"[merge_bin] buildfs failed with exit code {fs_rc} - continuing WITHOUT bundled data")
-        else:
-            for candidate in ("littlefs.bin", "spiffs.bin"):
-                p = build_dir / candidate
-                if p.exists():
-                    fs_bin = p
-                    break
-            if fs_bin is None:
-                print("[merge_bin] buildfs ran but no littlefs.bin/spiffs.bin was found - continuing WITHOUT bundled data")
+        try:
+            mklittlefs_pkg = senv.PioPlatform().get_package_dir("tool-mklittlefs")
+        except Exception as e:
+            mklittlefs_pkg = None
+            print(f"[merge_bin] tool-mklittlefs not available ({e}) - continuing WITHOUT bundled data")
+        if mklittlefs_pkg:
+            mklittlefs_bin = Path(mklittlefs_pkg) / "mklittlefs"
+            fs_bin = build_dir / "littlefs.bin"
+            fs_cmd = " ".join([
+                q(str(mklittlefs_bin)),
+                "-c", q(str(DATA_DIR)),
+                "-s", hex(fs_size),
+                q(str(fs_bin)),
+            ])
+            fs_rc = env.Execute(fs_cmd)
+            if fs_rc != 0 or not fs_bin.exists():
+                print(f"[merge_bin] mklittlefs failed with exit code {fs_rc} - continuing WITHOUT bundled data")
+                fs_bin = None
             elif fs_bin.stat().st_size > fs_size:
                 print(
                     f"[merge_bin] Error: filesystem image (0x{fs_bin.stat().st_size:X}) exceeds its "
